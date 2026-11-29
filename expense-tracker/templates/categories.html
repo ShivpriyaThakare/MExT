@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}Categories | Expense Tracker{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-md-5">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h5 mb-3">Add Custom Category</h1>
+                <form method="POST" action="{{ url_for('categories') }}">
+                    <div class="mb-3">
+                        <label for="name" class="form-label">Category Name</label>
+                        <input type="text"
+                               class="form-control"
+                               id="name"
+                               name="name"
+                               maxlength="50"
+                               placeholder="e.g. Subscriptions"
+                               required>
+                    </div>
+                    <button type="submit" class="btn btn-dark w-100">Add Category</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-7">
+        <div class="card shadow-sm mb-3">
+            <div class="card-body p-4">
+                <h2 class="h5 mb-3">Your Custom Categories</h2>
+                {% if custom_categories %}
+                    <ul class="list-group list-group-flush">
+                        {% for cat in custom_categories %}
+                            <li class="list-group-item px-0">{{ cat.name }}</li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted mb-0">You haven't added any custom categories yet.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h2 class="h5 mb-3">Default Categories</h2>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for cat in default_categories %}
+                        <span class="badge text-bg-secondary">{{ cat.name }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
