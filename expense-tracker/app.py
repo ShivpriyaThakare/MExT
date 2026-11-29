@@ -1,26 +1,48 @@
 import calendar
+import csv
+import io
 import math
 import os
 from datetime import date, datetime
 from functools import wraps
 
-from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
+from dotenv import load_dotenv
+from flask import (
+    Flask,
+    Response,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import extract, func, or_
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from models import Budget, Category, Expense, User, db
 
+# Load environment variables from .env in the project folder (ignored by git)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 # Create the Flask application instance
 app = Flask(__name__)
 
-# Secret key is required by Flask to sign session cookies and flash messages
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-key-change-later")
+# Read secret key from environment variable so no secret is stored in source code
+secret_key = os.environ.get("SECRET_KEY")
+if not secret_key:
+    raise RuntimeError("SECRET_KEY is not set. Add it to your .env file.")
+app.config["SECRET_KEY"] = secret_key
 
 # Configure SQLite database (saved inside the instance/ folder automatically)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///expense_tracker.db"
 
-# Connect SQLAlchemy to this Flask app
+# Connect SQLAlchemy and CSRF protection to this Flask app
 db.init_app(app)
+csrf = CSRFProtect(app)
 
 # Default categories created on first run
 DEFAULT_CATEGORIES = ["Food", "Travel", "Rent", "Shopping", "Bills", "Health", "Other"]
@@ -71,16 +93,28 @@ def register():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
 
-        # Basic validation
+        # Server-side validation
         if not name or not email or not password:
             flash("All fields are required.", "danger")
-            return render_template("register.html")
+            return render_template("register.html", form_data={"name": name, "email": email})
+
+        if len(name) > 100:
+            flash("Name must be 100 characters or fewer.", "danger")
+            return render_template("register.html", form_data={"name": name, "email": email})
+
+        if "@" not in email or "." not in email.split("@")[-1] or len(email) > 120:
+            flash("Please enter a valid email address.", "danger")
+            return render_template("register.html", form_data={"name": name, "email": email})
+
+        if len(password) < 6:
+            flash("Password must be at least 6 characters long.", "danger")
+            return render_template("register.html", form_data={"name": name, "email": email})
 
         # Check if the email is already registered
         existing_user = User.query.filter_by(email=email).first()
         if existing_user:
             flash("An account with that email already exists.", "danger")
-            return render_template("register.html")
+            return render_template("register.html", form_data={"name": name, "email": email})
 
         # Hash the password before saving to the database
         new_user = User(
@@ -94,7 +128,7 @@ def register():
         flash("Registration successful! Please log in.", "success")
         return redirect(url_for("login"))
 
-    return render_template("register.html")
+    return render_template("register.html", form_data={})
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -107,22 +141,25 @@ def login():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
 
+        if not email or not password:
+            flash("Email and password are required.", "danger")
+            return render_template("login.html", form_data={"email": email})
+
         user = User.query.filter_by(email=email).first()
 
         # Verify both that the user exists and that the password matches the stored hash
         if user is None or not check_password_hash(user.password_hash, password):
             flash("Invalid email or password.", "danger")
-            return render_template("login.html")
+            return render_template("login.html", form_data={"email": email})
 
-        # Store user info in the signed session cookie
+        # Store user id in the signed session cookie
         session.clear()
         session["user_id"] = user.id
-        session["user_name"] = user.name
 
         flash("Logged in successfully!", "success")
         return redirect(url_for("dashboard"))
 
-    return render_template("login.html")
+    return render_template("login.html", form_data={})
 
 
 @app.route("/logout")
@@ -394,6 +431,9 @@ def validate_expense_form(form_data, user_id):
     if category is None:
         return None, "Selected category is not valid."
 
+    if len(note) > 200:
+        return None, "Note must be 200 characters or fewer."
+
     return {
         "amount": round(amount, 2),
         "date": expense_date,
@@ -411,24 +451,16 @@ SORT_OPTIONS = {
 }
 
 
-@app.route("/expenses")
-@login_required
-def expenses():
-    """List, filter, search, sort, and paginate expenses in the database."""
-    user_id = session["user_id"]
-    today = date.today()
-
-    # Read filter inputs from query string (default to current month & year)
-    month_param = request.args.get("month", str(today.month))
-    year_param = request.args.get("year", str(today.year))
-    category_param = request.args.get("category_id", "all")
-    search = request.args.get("search", "").strip()
-    sort = request.args.get("sort", "date_desc")
+def build_filtered_expenses_query(user_id, args, today):
+    """Build filtered and sorted Expense query from URL args (shared by list & CSV export)."""
+    month_param = args.get("month", str(today.month))
+    year_param = args.get("year", str(today.year))
+    category_param = args.get("category_id", "all")
+    search = args.get("search", "").strip()
+    sort = args.get("sort", "date_desc")
     if sort not in SORT_OPTIONS:
         sort = "date_desc"
-    page = max(1, request.args.get("page", 1, type=int))
 
-    # Build the SQLAlchemy query step by step (all filtering happens in SQLite)
     query = Expense.query.filter(Expense.user_id == user_id)
 
     if month_param != "all":
@@ -444,7 +476,10 @@ def expenses():
     if year_param != "all":
         try:
             year_val = int(year_param)
-            query = query.filter(extract("year", Expense.date) == year_val)
+            if 2000 <= year_val <= 2100:
+                query = query.filter(extract("year", Expense.date) == year_val)
+            else:
+                year_param = "all"
         except ValueError:
             year_param = "all"
 
@@ -460,6 +495,26 @@ def expenses():
 
     query = query.order_by(*SORT_OPTIONS[sort])
 
+    filters = {
+        "month": month_param,
+        "year": year_param,
+        "category_id": category_param,
+        "search": search,
+        "sort": sort,
+    }
+    return query, filters
+
+
+@app.route("/expenses")
+@login_required
+def expenses():
+    """List, filter, search, sort, and paginate expenses in the database."""
+    user_id = session["user_id"]
+    today = date.today()
+    page = max(1, request.args.get("page", 1, type=int))
+
+    query, filters = build_filtered_expenses_query(user_id, request.args, today)
+
     # Paginate to 10 expenses per page using SQL LIMIT / OFFSET
     pagination = query.paginate(page=page, per_page=10, error_out=False)
 
@@ -467,8 +522,8 @@ def expenses():
     months, years = get_month_year_choices(today)
 
     # Show budget summary for the selected month/year (or current month if "all" is selected)
-    summary_month = int(month_param) if month_param != "all" else today.month
-    summary_year = int(year_param) if year_param != "all" else today.year
+    summary_month = int(filters["month"]) if filters["month"] != "all" else today.month
+    summary_year = int(filters["year"]) if filters["year"] != "all" else today.year
     budget_summary = get_budget_summary(user_id, summary_month, summary_year)
 
     return render_template(
@@ -478,12 +533,38 @@ def expenses():
         categories=categories,
         months=months,
         years=years,
-        selected_month=month_param,
-        selected_year=year_param,
-        selected_category=category_param,
-        search=search,
-        sort=sort,
+        selected_month=filters["month"],
+        selected_year=filters["year"],
+        selected_category=filters["category_id"],
+        search=filters["search"],
+        sort=filters["sort"],
         budget_summary=budget_summary,
+    )
+
+
+@app.route("/expenses/export")
+@login_required
+def export_expenses():
+    """Download the currently filtered expenses as a CSV file."""
+    today = date.today()
+    query, _ = build_filtered_expenses_query(session["user_id"], request.args, today)
+    rows = query.all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["date", "category", "amount", "note"])
+    for exp in rows:
+        writer.writerow([
+            exp.date.isoformat(),
+            exp.category.name,
+            f"{exp.amount:.2f}",
+            exp.note or "",
+        ])
+
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=mext_expenses.csv"},
     )
 
 
@@ -709,6 +790,26 @@ def delete_expense(expense_id):
 
     flash("Expense deleted.", "info")
     return redirect(url_for("expenses"))
+
+
+@app.errorhandler(404)
+def not_found_error(error):
+    """Render custom 404 page when a URL or record is not found."""
+    return render_template("404.html"), 404
+
+
+@app.errorhandler(500)
+def internal_error(error):
+    """Rollback failed DB transactions and render custom 500 page."""
+    db.session.rollback()
+    return render_template("500.html"), 500
+
+
+@app.errorhandler(CSRFError)
+def handle_csrf_error(error):
+    """Show a friendly flash message when a CSRF token is missing or expired."""
+    flash("Your form session expired or was invalid. Please try again.", "danger")
+    return redirect(request.referrer or url_for("home"))
 
 
 if __name__ == "__main__":

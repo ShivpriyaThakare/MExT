@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Monthly Budget | Expense Tracker{% endblock %}
+{% block title %}Monthly Budget | MExT{% endblock %}
 
 {% block content %}
 <div class="row g-4">
@@ -9,6 +9,7 @@
             <div class="card-body p-4">
                 <h1 class="h5 mb-3">Set or Update Monthly Budget</h1>
                 <form method="POST" action="{{ url_for('budget') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="mb-3">
                         <label for="month" class="form-label">Month</label>
                         <select class="form-select" id="month" name="month" required>

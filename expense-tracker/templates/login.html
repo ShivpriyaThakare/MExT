@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Login | Expense Tracker{% endblock %}
+{% block title %}Login | MExT{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
@@ -9,9 +9,10 @@
             <div class="card-body p-4">
                 <h1 class="h4 mb-3">Login</h1>
                 <form method="POST" action="{{ url_for('login') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="mb-3">
                         <label for="email" class="form-label">Email</label>
-                        <input type="email" class="form-control" id="email" name="email" required>
+                        <input type="email" class="form-control" id="email" name="email" value="{{ form_data.get('email', '') if form_data else '' }}" required>
                     </div>
                     <div class="mb-3">
                         <label for="password" class="form-label">Password</label>

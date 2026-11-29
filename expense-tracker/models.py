@@ -5,6 +5,8 @@ db = SQLAlchemy()
 
 
 class User(db.Model):
+    """Registered user account."""
+
     __tablename__ = "users"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -22,6 +24,8 @@ class User(db.Model):
 
 
 class Category(db.Model):
+    """Expense category (built-in when user_id is None, or user-created)."""
+
     __tablename__ = "categories"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -38,6 +42,8 @@ class Category(db.Model):
 
 
 class Expense(db.Model):
+    """Single expense entry belonging to a user and category."""
+
     __tablename__ = "expenses"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -56,6 +62,8 @@ class Expense(db.Model):
 
 
 class Budget(db.Model):
+    """Monthly spending budget for a user (one per user, month, and year)."""
+
     __tablename__ = "budgets"
 
     id = db.Column(db.Integer, primary_key=True)
