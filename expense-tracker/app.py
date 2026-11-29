@@ -28,8 +28,8 @@ from models import Budget, Category, Expense, User, db
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-# Create the Flask application instance
-app = Flask(__name__)
+# Create the Flask application instance with a fixed instance_path inside expense-tracker/
+app = Flask(__name__, instance_path=os.path.join(BASE_DIR, "instance"))
 
 # Read secret key from environment variable so no secret is stored in source code
 secret_key = os.environ.get("SECRET_KEY")

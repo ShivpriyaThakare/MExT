@@ -88,13 +88,14 @@ MExT/
 - **`budgets`**: `id` (PK), `user_id` (FK -> `users.id`), `month`, `year`, `amount` (unique constraint on `user_id`, `month`, `year`)
 
 ## Screenshots
-> Replace these placeholders with actual screenshots of your running app before adding to your CV.
-
 1. **Dashboard Overview (Summary Cards & Charts)**
-   `![MExT Dashboard](screenshots/dashboard.png)`
+
+   ![MExT Dashboard](screenshots/dashboard.jpg)
+
 2. **Expenses List (Filters, Search & CSV Export)**
-   `![MExT Expenses List](screenshots/expenses.png)`
-3. **Monthly Budget & Threshold Alerts**
-   `![MExT Budget Alerts](screenshots/budget.png)`
-4. **Mobile Responsive View**
-   `![MExT Mobile View](screenshots/mobile.png)`
+
+   ![MExT Expenses List](screenshots/expenses.jpg)
+
+3. **Monthly Budget Management**
+
+   ![MExT Budget Management](screenshots/budget.png)
